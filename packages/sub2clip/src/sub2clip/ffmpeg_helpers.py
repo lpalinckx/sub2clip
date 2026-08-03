@@ -65,7 +65,7 @@ def generate_caption_png(size: str, vf, png_out: Path) -> tuple[None|str, bool]:
     return None, True
 
 @timeit
-def get_dimensions(path: Path) -> tuple[tuple[int,int]|str, bool]:
+def get_dimensions(path: Path) -> Result[tuple[int, int], str]:
     try:
         ffmpeg = (
             FFmpeg(executable="ffprobe")
@@ -77,22 +77,19 @@ def get_dimensions(path: Path) -> tuple[tuple[int,int]|str, bool]:
         res = ffmpeg.execute().decode().strip()
         w, h = map(int, res.split(','))
 
-        return (w, h), True
+        return Success((w, h))
     except FFmpegError as e:
-        return f'FFmpeg error during ffprobe: {e}. Command = {_return_ffmpeg_command(e)}', False
+        return Failure(f'FFmpeg error during ffprobe: {e}. Command = {_return_ffmpeg_command(e)}')
 
 
 
 @timeit
-def run_ffmpeg(input: Path, output: Path, filters=None, thumbnail: bool = False) -> Result[None, str]:
+def run_ffmpeg(input: Path, output: Path, filters=None) -> Result[None, str]:
     ffmpeg = FFmpeg().option('y').input(input)
 
     opts = { 'loop': 0 }
     if filters:
         opts['filter_complex'] = filters
-
-    if thumbnail:
-        opts['vframes'] = 1
 
     ffmpeg = ffmpeg.output(output, opts)
 
@@ -184,7 +181,7 @@ def _has_video_stream(path):
         stream.get("codec_type") == "video"
         for stream in media.get("streams", [])
     )
-    
+
 
 @timeit
 def create_clip(clip_settings: ClipSettings) -> Result[None, str]:
@@ -212,24 +209,18 @@ def create_clip(clip_settings: ClipSettings) -> Result[None, str]:
     return Success(None)
 
 @timeit
-def create_thumbnail(clip_settings: ClipSettings) -> Result[None, str]:
-    ffmpeg = (
-        FFmpeg().option('y')
-                .input(clip_settings.input_path)
-                .option('ss', value=clip_settings.start_s)
-                # .option('vframes', value=1)
-                .output(clip_settings.clip_path, vframes=1)
-    )
-
+def create_thumbnail(input_path: Path, output_path: Path, start_s: float, width: int, height: int) -> Result[None, str]:
     try:
-        ffmpeg.execute()
-        if not _has_video_stream(clip_settings.clip_path):
-            (
-                FFmpeg().option('y')
-                        .input(clip_settings.input_path)
-                        .option('ss', value=clip_settings.start_s)
-                        .output(clip_settings.clip_path, { 'c:v': 'libx265', 'crf': clip_settings.crf, 'preset': clip_settings.preset }, vframes=1)
-            ).execute()
+        (
+            FFmpeg().option('y')
+                    .option('ss', value=start_s)
+                    .input(input_path)
+                    .output(
+                        output_path,
+                        {'vf': f'scale={width}:{height}:flags=fast_bilinear'},
+                        vframes=1
+                    )
+        ).execute()
     except FFmpegError as e:
-        return Failure(f'FFmpegError during thumbnail creation: {e}')
+        return Failure(f'FFmpegError during thumbnail creation: {e}. Command= {_return_ffmpeg_command(e)}')
     return Success(None)

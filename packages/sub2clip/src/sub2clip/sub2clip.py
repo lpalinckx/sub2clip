@@ -1,5 +1,5 @@
 from pathlib import Path
-from .ffmpeg_helpers import (run_ffmpeg, extract_subtitles, get_subtitle_lang_track, create_clip, create_thumbnail)
+from .ffmpeg_helpers import (run_ffmpeg, extract_subtitles, get_subtitle_lang_track, create_clip, create_thumbnail as thumbnail, get_dimensions)
 from sub2clip.subtitles import Subtitle
 from sub2clip.generation import (ClipSettings)
 from tempfile import TemporaryDirectory
@@ -59,7 +59,14 @@ def extract_subs_by_language(video_path: Path, languages: list[str], include_cc:
         for extracted_subs in extract_subs(video_path, idx)
     )
 
-def generate(clip_settings: ClipSettings, subtitles: list[Subtitle] | None, caption: Subtitle | None = None, thumbnail: bool = False) -> Result[None, str]:
+def extract_dimensions(video_path: Path) -> Result[(int, int), str]:
+    return get_dimensions(video_path)
+
+def create_thumbnail(input_path: Path, output_path: Path, start_s: float, width: int, height: int) -> Result[None, str]:
+    return thumbnail(input_path, output_path, start_s, width, height)
+
+
+def generate(clip_settings: ClipSettings, subtitles: list[Subtitle] | None, caption: Subtitle | None = None) -> Result[None, str]:
     """Generate a clip with the given clipsettings and subtitles. Caption is optional.
 
     Args:
@@ -72,22 +79,16 @@ def generate(clip_settings: ClipSettings, subtitles: list[Subtitle] | None, capt
             - Sucess(None) when generation succeeeded.
             - Failure(str), str is the error message.
     """
-    if thumbnail:
-        err = create_thumbnail(clip_settings)
-        match err:
-            case Failure(err):
-                return Failure(err)
-    else:
-        err = create_clip(clip_settings)
-        match err:
-            case Failure(err):
-                return Failure(err)
+    err = create_clip(clip_settings)
+    match err:
+        case Failure(err):
+            return Failure(err)
 
     with TemporaryDirectory() as tmp:
         vf_filters = clip_settings.build_clip_filters(tmp, subtitles, caption)
         vf = ",".join(vf_filters)
 
-        err = run_ffmpeg(clip_settings.clip_path, clip_settings.output_path, vf, thumbnail)
+        err = run_ffmpeg(clip_settings.clip_path, clip_settings.output_path, vf)
         match err:
             case Failure(err):
                 return Failure(err)

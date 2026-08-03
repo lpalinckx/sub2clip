@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from typing import Optional
 from sub2clip.subtitles import Subtitle
 from PIL import Image
+from returns.result import Success, Failure
 
 class VideoFormat(Enum):
     """Supported formats to generate clips
@@ -224,11 +225,16 @@ class ClipSettings:
                 self.height = self.width = self.resolution
             else:
                 from sub2clip.ffmpeg_helpers import get_dimensions
-                (og_w, og_h), ok = get_dimensions(self.input_path)
+                og_w = og_h = None
+                match get_dimensions(self.input_path):
+                    case Failure(e):
+                        print(f'Something went wrong extracting video dimensions: {e}')
+                        return
+                    case Success((og_w, og_h)):
+                        pass
 
-                if ok:
-                    self.height = self.resolution
-                    self.width  = 2 * round((og_w*self.height / og_h) / 2)
+                self.height = self.resolution
+                self.width  = 2 * round((og_w*self.height / og_h) / 2)
 
         ## Check if the filetype set in the filename is the same as the output_format
         ftype = self.output_path.suffix[1::]
