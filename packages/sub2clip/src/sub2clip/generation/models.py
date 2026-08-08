@@ -1,10 +1,11 @@
+import functools
 from dataclasses import (dataclass, field)
 from pathlib import Path
 from enum import Enum
 from tempfile import TemporaryDirectory
 from typing import Optional
 from sub2clip.subtitles import Subtitle
-from PIL import Image
+from PIL import Image, ImageChops
 from returns.result import Success, Failure
 
 class VideoFormat(Enum):
@@ -99,12 +100,14 @@ class TextStyle:
             f"{self.alignment},{self.margin_l},{self.margin_r},{self.margin_v},1"
         )
 
+    @functools.lru_cache(maxsize=256)
     def calculate_caption_padding(self, caption_text: str, width: int, height: int) -> str:
         with TemporaryDirectory() as td:
             td = Path(td)
             caption_ass = td / "caption.ass"
             png_out = td / "out.png"
 
+            ass_text = caption_text.replace("\n", "\\N")
             ass_content = (
                 "[Script Info]",
                 "ScriptType: v4.00+",
@@ -116,7 +119,7 @@ class TextStyle:
                 "",
                 "[Events]",
                 "Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text",
-                f"Dialogue: 0,0:00:00.00,0:00:05.00,{self.name},,{self.margin_l},{self.margin_r},{self.margin_v},,{caption_text}"
+                f"Dialogue: 0,0:00:00.00,0:00:05.00,{self.name},,{self.margin_l},{self.margin_r},{self.margin_v},,{ass_text}"
             )
             caption_ass.write_text("\n".join(ass_content), encoding="utf-8")
 
@@ -130,23 +133,13 @@ class TextStyle:
                 print(err)
                 return -1
 
-            im = Image.open(png_out).convert("RGBA")
-            w,h = im.size
-            pix = im.load()
+            im = Image.open(png_out).convert("RGB")
+            bg = Image.new("RGB", im.size, im.getpixel((0, 0)))
+            bbox = ImageChops.difference(im, bg).getbbox()
 
-            bg = im.getpixel((0,0))[:3]
-
-            top = None
-            bottom = None
-            for y in range(h):
-                row_has = any(pix[x,y][:3] != bg for x in range(w))
-                if row_has and top is None:
-                    top = y
-                if row_has:
-                    bottom = y
-            if top is None:
+            if bbox is None:
                 return 0
-            measured = bottom - top + 1
+            measured = bbox[3] - bbox[1]
             return measured + self.margin_v*2.5
 
     def build_caption_filters(self, text: str, width: int, height: int) -> tuple[str, int]:

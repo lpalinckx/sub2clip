@@ -100,12 +100,19 @@ def run_ffmpeg(input: Path, output: Path, filters=None) -> Result[None, str]:
     return Success(None)
 
 
+@functools.lru_cache(maxsize=None)
+def _probe_streams(path: Path) -> tuple[dict, ...]:
+    """ffprobe stream list for `path`, cached per path since a media file's stream
+    layout doesn't change across the multiple clips/checks generated from it."""
+    ffprobe = FFmpeg(executable="ffprobe").input(path, print_format="json", show_streams=None)
+    media = json.loads(ffprobe.execute())
+    return tuple(media.get("streams", []))
+
+
 @timeit
 def extract_subtitles(input: Path, output: Path, track: int) -> Result[pysubs2.SSAFile, str]:
-    ffprobe = FFmpeg(executable="ffprobe").input(input, print_format="json", show_streams=None)
-    media = json.loads(ffprobe.execute())
     sub_streams = [
-        stream for stream in media.get("streams", [])
+        stream for stream in _probe_streams(input)
         if stream["codec_type"] == 'subtitle'
     ]
 
@@ -135,16 +142,15 @@ def extract_subtitles(input: Path, output: Path, track: int) -> Result[pysubs2.S
 
 @timeit
 def get_subtitle_lang_track(input: Path, langs: list[str], include_cc: bool = False) -> Result[int, str]:
-    ffprobe = FFmpeg(executable="ffprobe").input(input, print_format="json", show_streams=None)
-    media = json.loads(ffprobe.execute())
+    streams = _probe_streams(input)
 
     sub_streams = [
-        stream for stream in media.get("streams", [])
+        stream for stream in streams
         if stream["codec_type"] == 'subtitle'
     ]
 
     non_sub_streams = [
-        stream for stream in media.get("streams", [])
+        stream for stream in streams
         if stream["codec_type"] != 'subtitle'
     ]
 
@@ -173,13 +179,10 @@ def get_subtitle_lang_track(input: Path, langs: list[str], include_cc: bool = Fa
 
     return Success(int(target_stream.get('index'))-len(non_sub_streams))
 
-def _has_video_stream(path):
-    ffprobe = FFmpeg(executable="ffprobe").input(path, print_format="json", show_streams=None)
-    media = json.loads(ffprobe.execute())
-
+def _has_video_stream(path: Path) -> bool:
     return any(
         stream.get("codec_type") == "video"
-        for stream in media.get("streams", [])
+        for stream in _probe_streams(path)
     )
 
 
@@ -196,7 +199,7 @@ def create_clip(clip_settings: ClipSettings) -> Result[None, str]:
 
     try:
         ffmpeg.execute()
-        if not _has_video_stream(clip_settings.clip_path):
+        if not _has_video_stream(clip_settings.input_path):
             (
                 FFmpeg().option('y')
                         .input(clip_settings.input_path)
