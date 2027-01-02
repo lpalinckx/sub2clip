@@ -3,6 +3,11 @@
 
 ## Usage
 
+### Requirements
+- Python 3.10 or newer
+- `ffmpeg` and `ffprobe` on your `PATH`
+- An FFmpeg build with the `subtitles` filter (libass), used to render subtitles and captions
+
 ### Installation
 Two packages exist in this project:
 - sub2clip
@@ -21,6 +26,12 @@ pip install -e packages/sub2clip-ui
 sub2clip
 ```
 
+### Run the tests
+```bash
+pip install -e "packages/sub2clip[dev]"
+pytest packages/sub2clip/tests
+```
+
 ### Extract subtitles from a video
 
 ```python
@@ -35,6 +46,16 @@ for sub in subs:
 	print(sub.start, sub.end, sub.text)
 ```
 
+`extract_subs` reads the first subtitle track by default. To select a track by language instead, pass language codes in order of preference:
+
+```python
+from sub2clip.sub2clip import extract_subs_by_language
+
+subs = extract_subs_by_language(video, ['eng', 'fre']).unwrap()
+```
+
+Codes must match the language tag in the file exactly (`fre` does not match `fra`). Tracks whose title marks them as SDH, CC or hearing impaired are skipped.
+
 ### Generate a GIF/WEBP/MP4 clip using `ClipSettings`
 
 ```python
@@ -45,6 +66,7 @@ from sub2clip.subtitles import Subtitle
 from returns.result import Success, Failure
 
 video = Path('input.mp4')
+Path('output').mkdir(exist_ok=True)
 
 # Example: use a single subtitle timing to build a clip
 sub = Subtitle(start=10000, end=13000, text='Hello world', delay=0)
@@ -59,11 +81,6 @@ clip_settings = ClipSettings(
 	resolution=480,
 )
 
-err = generate(clip_settings, subtitles=[sub]).unwrap()
-print('Generated:', clip_settings.output_path)
-
-# OR:
-
 match generate(clip_settings, subtitles=[sub]):
     case Failure(error):
         print(error)
@@ -71,11 +88,18 @@ match generate(clip_settings, subtitles=[sub]):
         print('Generated:', clip_settings.output_path)
 ```
 
+### Captions and styling
+
+- Pass `caption=Subtitle(...)` to `generate` to add a caption above the clip.
+- Set `subtitle_style` and `caption_style` on `ClipSettings` using `TextStyle` (from `sub2clip.generation`). `TextStyle.default_caption()` gives a starting point for captions.
+- `crop=True` makes a square clip, `boomerang=True` appends the clip in reverse, and `hd_gif=True` gives better GIF colors at a much larger file size.
+
 A larger example can be found at `examples/example.py`.
 
 Notes:
 - Use `VideoFormat.MP4` for MP4 output and set suitable `output_path` file extension.
-- The library returns `(error_message, False)` on failure — `error_message` is a human-readable string.
+- `extract_subs`, `extract_subs_by_language` and `generate` return a `Result`: `Success` with the value, or `Failure` with a human-readable error message.
+- `ClipSettings` raises `ValueError` for invalid settings.
 
 ## GUI Usage
 - `sub2clip` opens the GUI.
