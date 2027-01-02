@@ -149,17 +149,11 @@ def get_subtitle_lang_track(input: Path, langs: list[str], include_cc: bool = Fa
         if stream["codec_type"] == 'subtitle'
     ]
 
-    non_sub_streams = [
-        stream for stream in streams
-        if stream["codec_type"] != 'subtitle'
-    ]
-
     if len(sub_streams) == 0:
         return Failure("No subtitle streams found for " + input.as_posix())
 
-    target_stream = None
     for lang in langs:
-        for stream in sub_streams:
+        for track, stream in enumerate(sub_streams):
             tags = stream.get('tags', {})
             sub_lang = tags.get('language', '')
             title = tags.get('title', '').lower()
@@ -168,16 +162,9 @@ def get_subtitle_lang_track(input: Path, langs: list[str], include_cc: bool = Fa
                 continue
 
             if include_cc or not any(k in title for k in ('sdh', 'cc', 'hearing impaired')):
-                target_stream = stream
-                break
+                return Success(track)
 
-        if target_stream:
-            break
-
-    if not target_stream:
-        return Failure("No subtitle stream exists for any of the requested languages: " + ','.join(langs))
-
-    return Success(int(target_stream.get('index'))-len(non_sub_streams))
+    return Failure("No subtitle stream exists for any of the requested languages: " + ','.join(langs))
 
 def _has_video_stream(path: Path) -> bool:
     return any(
