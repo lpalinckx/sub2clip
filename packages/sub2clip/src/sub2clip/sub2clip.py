@@ -55,7 +55,7 @@ def extract_subs_by_language(video_path: Path, languages: list[str], include_cc:
     """
     return Result.do(
         extracted_subs
-        for idx in get_subtitle_lang_track(video_path, languages)
+        for idx in get_subtitle_lang_track(video_path, languages, include_cc)
         for extracted_subs in extract_subs(video_path, idx)
     )
 
